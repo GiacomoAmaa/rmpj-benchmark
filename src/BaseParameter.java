@@ -65,6 +65,13 @@ public class BaseParameter {
     
     private int m_curImg;	      // Number of the current image
     private int m_totalImg;	      // Total number of images
+
+    /**
+     * Benchmark timer. Defaults to {@link ProcTimer#NO_OP} (silent no-op).
+     * Replace with a real {@link ProcTimer} instance before calling
+     * {@link #initialize} to enable per-step timing output.
+     */
+    public ProcTimer timer = ProcTimer.NO_OP;
     
     
     /**
@@ -168,17 +175,22 @@ public class BaseParameter {
     public void initialize(ImageProcessor ip, int curImg, int totalImg) {
 	m_curImg = curImg;
 	m_totalImg = totalImg;
-	
-	LoadImg(ip);
-	
-	HfImgSizeX = ImgSizeX / 2;
-	HfImgSizeY = ImgSizeY / 2;
-	
-	SetSE();
-	EntRSizeX = (int)(2 * (HfImgSizeX * Coef) + 2 * SESizeX);
-	EntRSizeY = (int)(2 * (HfImgSizeY * Coef) + 2 * SESizeY);
-	
-	SetParam();
+
+	// SETUP: pixel-data load - one-time initialization before the RMP kernel.
+	// In a CUDA implementation the equivalent host→device memory transfer is
+	// also setup overhead, not part of the kernel execution time.
+	timer.measure(ProcTimer.SETUP + "LoadImg", () -> LoadImg(ip));
+
+	// SETUP: structuring-element construction and geometric parameters.
+	// This is one-time algorithmic overhead, not the RMP kernel itself.
+	timer.measure(ProcTimer.SETUP + "SE & geometry setup", () -> {
+	    HfImgSizeX = ImgSizeX / 2;
+	    HfImgSizeY = ImgSizeY / 2;
+	    SetSE();
+	    EntRSizeX = (int)(2 * (HfImgSizeX * Coef) + 2 * SESizeX);
+	    EntRSizeY = (int)(2 * (HfImgSizeY * Coef) + 2 * SESizeY);
+	    SetParam();
+	});
     }
     
     private void LoadImg(ImageProcessor ip) {

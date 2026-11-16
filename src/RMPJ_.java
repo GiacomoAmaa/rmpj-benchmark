@@ -121,6 +121,8 @@ public class RMPJ_ implements PlugIn, DialogListener {
 		    }
 		    
 		    // Initialize the basic data
+		    // Always attach a fresh benchmark timer so every filter run is timed.
+		    param.timer = new ProcTimer();
 		    ImageProcessor processor = srcStack.getProcessor(i);
 		    param.initialize(processor, i, size);
 		    
@@ -153,6 +155,11 @@ public class RMPJ_ implements PlugIn, DialogListener {
 			Enhance2 plugin = new Enhance2();
 			plugin.run(param);
 		    }
+		    
+		    // Log timing for every filter
+		    param.timer.report(src.getTitle(), param.filter,
+			param.realImgSizeX, param.realImgSizeY,
+			param.getRDN(), param.getSESize());
 		    
 		    // Save the processing result
 		    stackResult(param, dstStack, srcStack.getShortSliceLabel(i));

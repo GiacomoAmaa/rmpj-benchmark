@@ -35,469 +35,473 @@ import ij.gui.*;
  * @author Yoshitaka Kimori
  */
 public class Wth {
-    
-    private static final int MaxImgSize = 2048;
-    
-    private int[][] OpenImg	= new int[MaxImgSize][MaxImgSize];
-    private int[][] DiffImg	= new int[MaxImgSize][MaxImgSize];
-    
-    private int currentIndex, finalIndex;
-    
-    
-    /**
-     *	Displays the process progress
-     *
-     *	@param	param	Common data
-     */
-    private void progress(BaseParameter param) {
-	String msg = "White Top-hat... " + param.CurImg() + "/" + param.TotalImg();
-	IJ.showStatus(msg);
-	IJ.showProgress(currentIndex, finalIndex);
-	currentIndex++;
-    }
-    
-    
-    public void run(BaseParameter param) {
-	currentIndex = 0;
-	finalIndex = param.getRDN() + 4; 
-	progress(param);
-	
-	RMP(param);
-	
-	Differential(param);
-	LinearTrans(param);
-	HistEqual(param);
-	LinearTrans(param);
-    }
-    
-    
-    private void RMP(BaseParameter param) {
-	int rdN = param.getRDN();
-	float Deg = (float)(180.0 / rdN);
-	
-	int [][][] IntMedImg = new int[rdN][param.ImgSizeY][param.ImgSizeX];
-	
-	for (int i=0; i<rdN; i++) {
-	    MakeEnterRotImg(param);
-	    Rotation(Deg * i, param);
-	    
-	    Opening(param);
-	    
-	    for (int y=0; y<param.EntRSizeY; y++) {
-		for (int x=0; x<param.EntRSizeX; x++) {
-		    param.EntRot[y][x] = param.Diln[y][x];
-		}
-	    }
-	    
-	    Rotation(-Deg * i, param);
-	    ExtIntMedImg(IntMedImg[i], param);
-	    
-	    progress(param);
-	}
-	
-	for (int y=0; y<param.ImgSizeY; y++) {
-	    for (int x=0; x<param.ImgSizeX; x++) {
-		OpenImg[y][x] = IntMedImg[0][y][x];
-	    }
-	}
-	
-	for (int i=1; i<rdN; i++) {
-	    CalcMax(IntMedImg[i], param);
-	}
 
-	AFRMVO(param);
-    }
-    
-    
-    private void Differential(BaseParameter param) {
-	for (int y=0; y<param.ImgSizeY; y++) {
-	    for (int x=0; x<param.ImgSizeX; x++) {
-		DiffImg[y][x] = param.InImg[y][x] - OpenImg[y][x];
-		if(DiffImg[y][x] < 0)
-		    DiffImg[y][x] = 0;
-	    }
-	}
-	
-	progress(param);
-    }
-    
-    
-    private void LinearTrans(BaseParameter param) {
-	int Min = Integer.MAX_VALUE;
-	int Max = Integer.MIN_VALUE;
-	
-	for (int y=0; y<param.ImgSizeY; y++) {
-	    for (int x=0; x<param.ImgSizeX; x++) {
-		if (DiffImg[y][x] < Min)
-		    Min = DiffImg[y][x];
-		if (DiffImg[y][x] > Max)
-		    Max = DiffImg[y][x];
-	    }
-	}
-	
-	for (int y=0; y<param.ImgSizeY; y++) {
-	    for (int x=0; x<param.ImgSizeX; x++) {
-		long temp1 = DiffImg[y][x] - Min;
-		long temp2 = param.m_upperLimit;
-		long temp3 = temp1 * temp2;
-		param.OutImg[y][x] = (int)(temp3 / (double)(Max-Min));
-	    }
-	}
-	
-	progress(param);
-    }
-    
-    
-    private void HistEqual(BaseParameter param) {
-	final int GrayLvl = param.m_upperLimit + 1;
-	
-	int FinLvl = 64;
-	if (param.m_bitDepth == 8) {
-	    FinLvl = 64;
-	} else if (param.m_bitDepth == 16) {
-	    FinLvl = 128;
-	}
-	
-	int[] Hist1 = new int[GrayLvl];
-	for (int i=0; i<GrayLvl; i++) {
-	    Hist1[i] = 0;
-	}
-	
-	for (int y=0; y<param.ImgSizeY; y++) {
-	    for (int x=0; x<param.ImgSizeX; x++) {
-		Hist1[param.OutImg[y][x]]++;
-	    }
-	}
-	
-	int[] Hist2 = new int[GrayLvl];
-	for (int i=0; i<FinLvl; i++) {
-	    Hist2[i] = 0;
-	}
-	
-	int TgVal = (int)(param.ImgSizeX * param.ImgSizeY / (double)FinLvl);
-	int Gray = 0;
-	int[] TransTable = new int[GrayLvl];
-	for (int i=0; i<GrayLvl; i++) {
-	    int v1 = Math.abs(TgVal - Hist2[Gray]);
-	    int v2 = Math.abs(TgVal - (Hist2[Gray] + Hist1[i]));
-	    if (v1<v2) {
-		Gray++;
-		if (Gray >= FinLvl) {
-		    Gray = FinLvl - 1;
-		}
-	    }
-	    
-	    TransTable[i] = Gray;
-	    Hist2[Gray] = Hist2[Gray] + Hist1[i];
-	}
-	
-	for (int y=0; y<param.ImgSizeY; y++) {
-	    for (int x=0; x<param.ImgSizeX; x++) {
-		DiffImg[y][x] = 0;
-	    }
-	}
-	
-	double GrayStep = (double)GrayLvl / FinLvl;
-	for (int y=0; y<param.ImgSizeY; y++) {
-	    for (int x=0; x<param.ImgSizeX; x++) {
-		DiffImg[y][x] = (int)(TransTable[param.OutImg[y][x]] * GrayStep);
-	    }
-	}
-	
-	progress(param);
-    }
-    
-    
-    private void MakeEnterRotImg(BaseParameter param) {
-	for (int y=0; y<param.EntRSizeY; y++) {
-	    for (int x=0; x<param.EntRSizeX; x++) {
-		param.EntRot[y][x] = 0;
-	    }
-	}
-	
-	for (int y=0; y<param.ImgSizeY; y++) {
-	    for (int x=0; x<param.ImgSizeX; x++) {
-		param.EntRot[y + param.DY][x + param.DX] = param.InImg[y][x];
-	    }
-	}
-	
-	int sizeY = param.DY+param.ImgSizeY;
-	int sizeX = param.DX+param.ImgSizeX;
+   private static final int MaxImgSize = 2048;
 
-	// Perform padding processing
-	// Left direction
-	for (int y=param.DY, sy=0; y<sizeY; ++y, ++sy) {
-	    for (int x=0; x<param.DX; ++x) {
-		param.EntRot[y][x] = param.InImg[sy][0];
-	    }
-	}
-	// Diagonally upper left
-	for (int y=0; y<param.DY; ++y) {
-	    for (int x=0; x<param.DX; ++x) {
-		param.EntRot[y][x] = param.InImg[0][0];
-	    }
-	}
-	// Upward direction
-	for (int y=0; y<param.DY; ++y) {
-	    for (int x=param.DX, sx=0; x<sizeX; ++x, ++sx) {
-		param.EntRot[y][x] = param.InImg[0][sx];
-	    }
-	}
-	// Diagonally upper right
-	for (int y=0; y<param.DY; ++y) {
-	    for (int x=sizeX; x<param.EntRSizeX; ++x) {
-		param.EntRot[y][x] = param.InImg[0][param.ImgSizeX-1];
-	    }
-	}
-	// Right direction
-	for (int y=param.DY, sy=0; y<sizeY; ++y, ++sy) {
-	    for (int x=sizeX; x<param.EntRSizeX; ++x) {
-		param.EntRot[y][x] = param.InImg[sy][param.ImgSizeX-1];
-	    }
-	}
-	// Diagonally lower right
-	for (int y=sizeY; y<param.EntRSizeY; ++y) {
-	    for (int x=sizeX; x<param.EntRSizeX; ++x) {
-		param.EntRot[y][x] = param.InImg[param.ImgSizeY-1][param.ImgSizeX-1];
-	    }
-	}
-	// Downward direction
-	for (int y=sizeY; y<param.EntRSizeY; ++y) {
-	    for (int x=param.DX, sx=0; x<sizeX; ++x, ++sx) {
-		param.EntRot[y][x] = param.InImg[param.ImgSizeY-1][sx];
-	    }
-	}
-	// Diagonally lower left
-	for (int y=sizeY; y<param.EntRSizeY; ++y) {
-	    for (int x=0; x<param.DX; ++x) {
-		param.EntRot[y][x] = param.InImg[param.ImgSizeY-1][0];
-	    }
-	}
-    }
-    
+   private int[][] OpenImg = new int[MaxImgSize][MaxImgSize];
+   private int[][] DiffImg = new int[MaxImgSize][MaxImgSize];
 
-    // Image rotation using bilinear interpolation
-    private void Rotation(float Deg, BaseParameter param) {
-	
-	for (int i=0; i<param.EntRSizeY; i++) {
-	    for (int j=0; j<param.EntRSizeX; j++) {
-		param.RotImg[i][j] = 0;
-	    }
-	}
-	
-	int Xs = param.HfEntRSizeX;
-	int Ys = param.HfEntRSizeY;
-	double r = Deg * 3.141592 / 180.0;
-	float c = (float)Math.cos(r);
-	float s = (float)Math.sin(r);
+   private int currentIndex, finalIndex;
 
-	for (int i=-Ys; i<=Ys; i++) {
-	    for(int j=-Xs; j<=Xs; j++) {
-		
-		float x= j*c + i*s;
-		float y= -j*s + i*c;
-		
-		int m, n, d;
-		double cv;
-		float p, q;
-		
-		if (y>0)
-		    m = (int)y;
-		else
-		    m = (int)(y-1);
-		if (x>0)
-		    n = (int)x;
-		else
-		    n = (int)(x-1);
-		
-		q = y-m;
-		p = x-n;
 
-		if((m>=-Ys) && (m<Ys) && (n>=-Xs) && (n<Xs)){
-		    cv = (double)((1.0-q)*((1.0-p)*param.EntRot[m+Ys][n+Xs]
-					 +p*param.EntRot[m+Ys][n+1+Xs])
-				+q*((1.0-p)*param.EntRot[m+1+Ys][n+Xs]
-				    +p*param.EntRot[m+1+Ys][n+1+Xs]));
-		    
-		    d = (int)(cv+0.5);
-		}
-		else
-		    d = 0;
-		
-		if (d < 0) d = 0;
-		if (d > param.m_upperLimit) d = param.m_upperLimit;
-		
-		param.RotImg[i+Ys][j+Xs] = d;
-	    }
-	}
-    }
-    
+   /**
+    * Displays the process progress
+    *
+    * @param param Common data
+    */
+   private void progress(BaseParameter param) {
+      String msg = "White Top-hat... " + param.CurImg() + "/" + param.TotalImg();
+      IJ.showStatus(msg);
+      IJ.showProgress(currentIndex, finalIndex);
+      currentIndex++;
+   }
 
-    private void Opening(BaseParameter param) {
-	Erosion(param);
-	Dilation(param);
-    }
-    
-    
-    private void Erosion(BaseParameter param) {
-	
-	for (int i=0; i<param.EntRSizeY; i++) {
-	    for (int j=0; j<param.EntRSizeX; j++) {
-		param.Eron[i][j] = 0;
-	    }
-	}
-	
-	// Instance for parallel-processing
-	int core = Runtime.getRuntime().availableProcessors();
-	ExecutorService threadPool = Executors.newFixedThreadPool(core);
-	Collection<Callable<Void>> processes = new LinkedList<Callable<Void>>();
-	
-	// Parallel-processing parameters
-	final int fstarty = param.strY+param.HfSESizeY;
-	final int fendy = param.trmY-param.HfSESizeY;
-	final int fstartx = param.strX+param.HfSESizeX;
-	final int fendx = param.trmX-param.HfSESizeX;
-	final int fhsy = param.HfSESizeY;
-	final int fhsx = param.HfSESizeX;
-	final int[][] strEL = param.StrEL;
-	final int[][] rotImg = param.RotImg;
-	final int[][] eron = param.Eron;
-	
-	try {
-	    for (int y=fstarty; y<fendy; y++) {
-		final int fy = y;
-		
-		processes.add(new Callable<Void>() {
-			public Void call() {
-			    if (fy < 0)	return null;
-			    for (int x=fstartx; x<fendx; x++) {
-				if (x < 0)	continue;
-				
-				int min = Integer.MAX_VALUE;
-				
-				for (int r=-fhsy; r<=fhsy; r++) {
-				    for (int c=-fhsx; c<=fhsx; c++) {
-					
-					if (strEL[r+fhsy][c+fhsx] != -1) {
-					    int yn = fy + r;
-					    int xn = x + c;
-					    if (yn < 0 || xn < 0)	continue;
-					    int gv = rotImg[yn][xn] - strEL[r+fhsy][c+fhsx];
-					    
-					    if (gv < min)
-						min = gv;
-					}
-				    }
-				}
-				
-				eron[fy][x] = min;
-			    }
-			    return null;
-			}
-		    });
-	    }
-	    threadPool.invokeAll(processes);
-	    
-	} catch (Exception e) {
-	    throw new RuntimeException(e);
-	} finally {
-	    threadPool.shutdown();
-	}
-    }
-    
-    
-    private void Dilation(BaseParameter param) {
-	
-	for (int i=0; i<param.EntRSizeY; i++) {
-	    for (int j=0; j<param.EntRSizeX; j++) {
-		param.Diln[i][j] = 0;
-	    }
-	}
-	
-	// Instance for parallel-processing
-	int core = Runtime.getRuntime().availableProcessors();
-	ExecutorService threadPool = Executors.newFixedThreadPool(core);
-	Collection<Callable<Void>> processes = new LinkedList<Callable<Void>>();
-	
-	// Parallel-processing parameters
-	final int fstarty = param.strY+param.HfSESizeY;
-	final int fendy = param.trmY-param.HfSESizeY;
-	final int fstartx = param.strX+param.HfSESizeX;
-	final int fendx = param.trmX-param.HfSESizeX;
-	final int fhsy = param.HfSESizeY;
-	final int fhsx = param.HfSESizeX;
-	final int[][] strEL = param.StrEL;
-	final int[][] eron = param.Eron;
-	final int[][] diln = param.Diln;
-	
-	try {
-	    for (int y=fstarty; y<fendy; y++) {
-		final int fy = y;
-		
-		processes.add(new Callable<Void>() {
-			public Void call() {
-			    if (fy < 0)	return null;
-			    for (int x=fstartx; x<fendx; x++) {
-				if (x < 0)	continue;
-				
-				int max = Integer.MIN_VALUE;
-				
-				for (int r=-fhsy; r<=fhsy; r++) {
-				    for (int c=-fhsx; c<=fhsx; c++) {
-					
-					if (strEL[r+fhsy][c+fhsx] != -1) {
-					    int yn = fy - r;
-					    int xn = x - c;
-					    if (yn < 0 || xn <0)	continue;
-					    int gv = eron[yn][xn] + strEL[r+fhsy][c+fhsx];
-					    
-					    if (gv > max)
-						max = gv;
-					}
-				    }
-				}
-				
-				diln[fy][x] = max;
-			    }
-			    return null;
-			}
-		    });
-	    }
-	    threadPool.invokeAll(processes);
-	    
-	} catch (Exception e) {
-	    throw new RuntimeException(e);
-	} finally {
-	    threadPool.shutdown();
-	}
-    }
-    
-    
-    private void ExtIntMedImg(int[][] intMedImg, BaseParameter param) {
-	for (int y=0; y<param.ImgSizeY; y++) {
-	    for(int x=0; x<param.ImgSizeX; x++) {
-		intMedImg[y][x] = param.RotImg[y+param.DY][x+param.DX];
-	    }
-	}
-    }
-    
-    
-    private void CalcMax(int[][] intMedImg, BaseParameter param) {
-	for (int y=0; y<param.ImgSizeY; y++) {
-	    for (int x=0; x<param.ImgSizeX; x++) {
-		if (OpenImg[y][x] <= intMedImg[y][x]) {
-		    OpenImg[y][x] = intMedImg[y][x];
-		}
-	    }
-	}
-    }
 
-    private void AFRMVO(BaseParameter param){
-	for (int y=0; y<param.ImgSizeY; y++) {
-	    for (int x=0; x<param.ImgSizeX; x++) {
-		if(OpenImg[y][x] > param.InImg[y][x])
-		    OpenImg[y][x] = param.InImg[y][x];
-	    }
-	}
-    }
+   public void run(BaseParameter param) {
+      currentIndex = 0;
+      finalIndex = param.getRDN() + 4;
+      progress(param);
+
+      ProcTimer timer = param.timer;
+
+      timer.measure("RMP (total)", () -> RMP(param));
+      timer.measure("Differential", () -> Differential(param));
+      timer.measure("LinearTrans [1st]", () -> LinearTrans(param));
+      timer.measure("HistEqual", () -> HistEqual(param));
+      timer.measure("LinearTrans [2nd]", () -> LinearTrans(param));
+   }
+
+
+   private void RMP(BaseParameter param) {
+      ProcTimer timer = param.timer;
+      int rdN = param.getRDN();
+      float Deg = (float)(180.0 / rdN);
+
+      int[][][] IntMedImg = new int[rdN][param.ImgSizeY][param.ImgSizeX];
+
+      for (int i = 0; i < rdN; i++) {
+         float angle = Deg * i;
+         int[][] medSlice = IntMedImg[i];
+
+         timer.measure("MakeEnterRotImg", () -> MakeEnterRotImg(param));
+         timer.measure("Rotation (fwd)", () -> Rotation(angle, param));
+
+         // Opening = Erosion + Dilation; each sub-step is timed individually
+         // inside the Opening() method so Erosion and Dilation map directly
+         // to the CUDA kernels.
+         Opening(param);
+
+         for (int y = 0; y < param.EntRSizeY; y++) {
+            for (int x = 0; x < param.EntRSizeX; x++) {
+               param.EntRot[y][x] = param.Diln[y][x];
+            }
+         }
+
+         timer.measure("Rotation (inv)", () -> Rotation(-angle, param));
+         timer.measure("ExtIntMedImg", () -> ExtIntMedImg(medSlice, param));
+
+         progress(param);
+      }
+
+      for (int y = 0; y < param.ImgSizeY; y++) {
+         for (int x = 0; x < param.ImgSizeX; x++) {
+            OpenImg[y][x] = IntMedImg[0][y][x];
+         }
+      }
+
+      for (int i = 1; i < rdN; i++) {
+         int[][] medSlice = IntMedImg[i];
+         timer.measure("CalcMax", () -> CalcMax(medSlice, param));
+      }
+
+      timer.measure("AFRMVO", () -> AFRMVO(param));
+   }
+
+
+   private void Differential(BaseParameter param) {
+      for (int y = 0; y < param.ImgSizeY; y++) {
+         for (int x = 0; x < param.ImgSizeX; x++) {
+            DiffImg[y][x] = param.InImg[y][x] - OpenImg[y][x];
+            if (DiffImg[y][x] < 0)
+               DiffImg[y][x] = 0;
+         }
+      }
+
+      progress(param);
+   }
+
+
+   private void LinearTrans(BaseParameter param) {
+      int Min = Integer.MAX_VALUE;
+      int Max = Integer.MIN_VALUE;
+
+      for (int y = 0; y < param.ImgSizeY; y++) {
+         for (int x = 0; x < param.ImgSizeX; x++) {
+            if (DiffImg[y][x] < Min)
+               Min = DiffImg[y][x];
+            if (DiffImg[y][x] > Max)
+               Max = DiffImg[y][x];
+         }
+      }
+
+      for (int y = 0; y < param.ImgSizeY; y++) {
+         for (int x = 0; x < param.ImgSizeX; x++) {
+            long temp1 = DiffImg[y][x] - Min;
+            long temp2 = param.m_upperLimit;
+            long temp3 = temp1 * temp2;
+            param.OutImg[y][x] = (int)(temp3 / (double)(Max - Min));
+         }
+      }
+
+      progress(param);
+   }
+
+
+   private void HistEqual(BaseParameter param) {
+      final int GrayLvl = param.m_upperLimit + 1;
+
+      int FinLvl = 64;
+      if (param.m_bitDepth == 8) {
+         FinLvl = 64;
+      } else if (param.m_bitDepth == 16) {
+         FinLvl = 128;
+      }
+
+      int[] Hist1 = new int[GrayLvl];
+      for (int i = 0; i < GrayLvl; i++) {
+         Hist1[i] = 0;
+      }
+
+      for (int y = 0; y < param.ImgSizeY; y++) {
+         for (int x = 0; x < param.ImgSizeX; x++) {
+            Hist1[param.OutImg[y][x]]++;
+         }
+      }
+
+      int[] Hist2 = new int[GrayLvl];
+      for (int i = 0; i < FinLvl; i++) {
+         Hist2[i] = 0;
+      }
+
+      int TgVal = (int)(param.ImgSizeX * param.ImgSizeY / (double)FinLvl);
+      int Gray = 0;
+      int[] TransTable = new int[GrayLvl];
+      for (int i = 0; i < GrayLvl; i++) {
+         int v1 = Math.abs(TgVal - Hist2[Gray]);
+         int v2 = Math.abs(TgVal - (Hist2[Gray] + Hist1[i]));
+         if (v1 < v2) {
+            Gray++;
+            if (Gray >= FinLvl) {
+               Gray = FinLvl - 1;
+            }
+         }
+
+         TransTable[i] = Gray;
+         Hist2[Gray] = Hist2[Gray] + Hist1[i];
+      }
+
+      for (int y = 0; y < param.ImgSizeY; y++) {
+         for (int x = 0; x < param.ImgSizeX; x++) {
+            DiffImg[y][x] = 0;
+         }
+      }
+
+      double GrayStep = (double)GrayLvl / FinLvl;
+      for (int y = 0; y < param.ImgSizeY; y++) {
+         for (int x = 0; x < param.ImgSizeX; x++) {
+            DiffImg[y][x] = (int)(TransTable[param.OutImg[y][x]] * GrayStep);
+         }
+      }
+
+      progress(param);
+   }
+
+
+   private void MakeEnterRotImg(BaseParameter param) {
+      for (int y = 0; y < param.EntRSizeY; y++) {
+         for (int x = 0; x < param.EntRSizeX; x++) {
+            param.EntRot[y][x] = 0;
+         }
+      }
+
+      for (int y = 0; y < param.ImgSizeY; y++) {
+         for (int x = 0; x < param.ImgSizeX; x++) {
+            param.EntRot[y + param.DY][x + param.DX] = param.InImg[y][x];
+         }
+      }
+
+      int sizeY = param.DY + param.ImgSizeY;
+      int sizeX = param.DX + param.ImgSizeX;
+
+      // Perform padding processing
+      // Left direction
+      for (int y = param.DY, sy = 0; y < sizeY; ++y, ++sy) {
+         for (int x = 0; x < param.DX; ++x) {
+            param.EntRot[y][x] = param.InImg[sy][0];
+         }
+      }
+      // Diagonally upper left
+      for (int y = 0; y < param.DY; ++y) {
+         for (int x = 0; x < param.DX; ++x) {
+            param.EntRot[y][x] = param.InImg[0][0];
+         }
+      }
+      // Upward direction
+      for (int y = 0; y < param.DY; ++y) {
+         for (int x = param.DX, sx = 0; x < sizeX; ++x, ++sx) {
+            param.EntRot[y][x] = param.InImg[0][sx];
+         }
+      }
+      // Diagonally upper right
+      for (int y = 0; y < param.DY; ++y) {
+         for (int x = sizeX; x < param.EntRSizeX; ++x) {
+            param.EntRot[y][x] = param.InImg[0][param.ImgSizeX - 1];
+         }
+      }
+      // Right direction
+      for (int y = param.DY, sy = 0; y < sizeY; ++y, ++sy) {
+         for (int x = sizeX; x < param.EntRSizeX; ++x) {
+            param.EntRot[y][x] = param.InImg[sy][param.ImgSizeX - 1];
+         }
+      }
+      // Diagonally lower right
+      for (int y = sizeY; y < param.EntRSizeY; ++y) {
+         for (int x = sizeX; x < param.EntRSizeX; ++x) {
+            param.EntRot[y][x] = param.InImg[param.ImgSizeY - 1][param.ImgSizeX - 1];
+         }
+      }
+      // Downward direction
+      for (int y = sizeY; y < param.EntRSizeY; ++y) {
+         for (int x = param.DX, sx = 0; x < sizeX; ++x, ++sx) {
+            param.EntRot[y][x] = param.InImg[param.ImgSizeY - 1][sx];
+         }
+      }
+      // Diagonally lower left
+      for (int y = sizeY; y < param.EntRSizeY; ++y) {
+         for (int x = 0; x < param.DX; ++x) {
+            param.EntRot[y][x] = param.InImg[param.ImgSizeY - 1][0];
+         }
+      }
+   }
+
+
+   // Image rotation using bilinear interpolation
+   private void Rotation(float Deg, BaseParameter param) {
+      for (int i = 0; i < param.EntRSizeY; i++) {
+         for (int j = 0; j < param.EntRSizeX; j++) {
+            param.RotImg[i][j] = 0;
+         }
+      }
+
+      int Xs = param.HfEntRSizeX;
+      int Ys = param.HfEntRSizeY;
+      double r = Deg * 3.141592 / 180.0;
+      float c = (float)Math.cos(r);
+      float s = (float)Math.sin(r);
+
+      for (int i = -Ys; i <= Ys; i++) {
+         for (int j = -Xs; j <= Xs; j++) {
+            float x = j * c + i * s;
+            float y = -j * s + i * c;
+
+            int m, n, d;
+            double cv;
+            float p, q;
+
+            if (y > 0)
+               m = (int)y;
+            else
+               m = (int)(y - 1);
+            if (x > 0)
+               n = (int)x;
+            else
+               n = (int)(x - 1);
+
+            q = y - m;
+            p = x - n;
+
+            if ((m >= -Ys) && (m < Ys) && (n >= -Xs) && (n < Xs)) {
+               cv = (double)((1.0 - q) * ((1.0 - p) * param.EntRot[m + Ys][n + Xs]
+                     + p * param.EntRot[m + Ys][n + 1 + Xs])
+                  + q * ((1.0 - p) * param.EntRot[m + 1 + Ys][n + Xs]
+                     + p * param.EntRot[m + 1 + Ys][n + 1 + Xs]));
+               d = (int)(cv + 0.5);
+            } else {
+               d = 0;
+            }
+
+            if (d < 0) d = 0;
+            if (d > param.m_upperLimit) d = param.m_upperLimit;
+
+            param.RotImg[i + Ys][j + Xs] = d;
+         }
+      }
+   }
+
+
+   private void Opening(BaseParameter param) {
+      // Time Erosion and Dilation separately: these are the two operations
+      // that map directly to individual CUDA kernels.
+      ProcTimer timer = param.timer;
+      timer.measure("Erosion", () -> Erosion(param));
+      timer.measure("Dilation", () -> Dilation(param));
+   }
+
+
+   private void Erosion(BaseParameter param) {
+      for (int i = 0; i < param.EntRSizeY; i++) {
+         for (int j = 0; j < param.EntRSizeX; j++) {
+            param.Eron[i][j] = 0;
+         }
+      }
+
+      // Instance for parallel-processing
+      int core = Runtime.getRuntime().availableProcessors();
+      ExecutorService threadPool = Executors.newFixedThreadPool(core);
+      Collection<Callable<Void>> processes = new LinkedList<Callable<Void>>();
+
+      // Parallel-processing parameters
+      final int fstarty = param.strY + param.HfSESizeY;
+      final int fendy = param.trmY - param.HfSESizeY;
+      final int fstartx = param.strX + param.HfSESizeX;
+      final int fendx = param.trmX - param.HfSESizeX;
+      final int fhsy = param.HfSESizeY;
+      final int fhsx = param.HfSESizeX;
+      final int[][] strEL = param.StrEL;
+      final int[][] rotImg = param.RotImg;
+      final int[][] eron = param.Eron;
+
+      try {
+         for (int y = fstarty; y < fendy; y++) {
+            final int fy = y;
+
+            processes.add(new Callable<Void>() {
+               public Void call() {
+                  if (fy < 0) return null;
+                  for (int x = fstartx; x < fendx; x++) {
+                     if (x < 0) continue;
+
+                     int min = Integer.MAX_VALUE;
+
+                     for (int r = -fhsy; r <= fhsy; r++) {
+                        for (int c = -fhsx; c <= fhsx; c++) {
+                           if (strEL[r + fhsy][c + fhsx] != -1) {
+                              int yn = fy + r;
+                              int xn = x + c;
+                              if (yn < 0 || xn < 0) continue;
+                              int gv = rotImg[yn][xn] - strEL[r + fhsy][c + fhsx];
+                              if (gv < min)
+                                 min = gv;
+                           }
+                        }
+                     }
+
+                     eron[fy][x] = min;
+                  }
+                  return null;
+               }
+            });
+         }
+         threadPool.invokeAll(processes);
+
+      } catch (Exception e) {
+         throw new RuntimeException(e);
+      } finally {
+         threadPool.shutdown();
+      }
+   }
+
+
+   private void Dilation(BaseParameter param) {
+      for (int i = 0; i < param.EntRSizeY; i++) {
+         for (int j = 0; j < param.EntRSizeX; j++) {
+            param.Diln[i][j] = 0;
+         }
+      }
+
+      // Instance for parallel-processing
+      int core = Runtime.getRuntime().availableProcessors();
+      ExecutorService threadPool = Executors.newFixedThreadPool(core);
+      Collection<Callable<Void>> processes = new LinkedList<Callable<Void>>();
+
+      // Parallel-processing parameters
+      final int fstarty = param.strY + param.HfSESizeY;
+      final int fendy = param.trmY - param.HfSESizeY;
+      final int fstartx = param.strX + param.HfSESizeX;
+      final int fendx = param.trmX - param.HfSESizeX;
+      final int fhsy = param.HfSESizeY;
+      final int fhsx = param.HfSESizeX;
+      final int[][] strEL = param.StrEL;
+      final int[][] eron = param.Eron;
+      final int[][] diln = param.Diln;
+
+      try {
+         for (int y = fstarty; y < fendy; y++) {
+            final int fy = y;
+
+            processes.add(new Callable<Void>() {
+               public Void call() {
+                  if (fy < 0) return null;
+                  for (int x = fstartx; x < fendx; x++) {
+                     if (x < 0) continue;
+
+                     int max = Integer.MIN_VALUE;
+
+                     for (int r = -fhsy; r <= fhsy; r++) {
+                        for (int c = -fhsx; c <= fhsx; c++) {
+                           if (strEL[r + fhsy][c + fhsx] != -1) {
+                              int yn = fy - r;
+                              int xn = x - c;
+                              if (yn < 0 || xn < 0) continue;
+                              int gv = eron[yn][xn] + strEL[r + fhsy][c + fhsx];
+                              if (gv > max)
+                                 max = gv;
+                           }
+                        }
+                     }
+
+                     diln[fy][x] = max;
+                  }
+                  return null;
+               }
+            });
+         }
+         threadPool.invokeAll(processes);
+
+      } catch (Exception e) {
+         throw new RuntimeException(e);
+      } finally {
+         threadPool.shutdown();
+      }
+   }
+
+
+   private void ExtIntMedImg(int[][] intMedImg, BaseParameter param) {
+      for (int y = 0; y < param.ImgSizeY; y++) {
+         for (int x = 0; x < param.ImgSizeX; x++) {
+            intMedImg[y][x] = param.RotImg[y + param.DY][x + param.DX];
+         }
+      }
+   }
+
+
+   private void CalcMax(int[][] intMedImg, BaseParameter param) {
+      for (int y = 0; y < param.ImgSizeY; y++) {
+         for (int x = 0; x < param.ImgSizeX; x++) {
+            if (OpenImg[y][x] <= intMedImg[y][x]) {
+               OpenImg[y][x] = intMedImg[y][x];
+            }
+         }
+      }
+   }
+
+
+   private void AFRMVO(BaseParameter param) {
+      for (int y = 0; y < param.ImgSizeY; y++) {
+         for (int x = 0; x < param.ImgSizeX; x++) {
+            if (OpenImg[y][x] > param.InImg[y][x])
+               OpenImg[y][x] = param.InImg[y][x];
+         }
+      }
+   }
 }
